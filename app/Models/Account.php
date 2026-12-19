@@ -3,22 +3,30 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Carbon\Carbon;
 
 class Account extends Model
 {
+    public const TYPES = ['bank', 'cash', 'e_wallet', 'investment', 'credit_card', 'paylater'];
+    public const LIABILITY_TYPES = ['credit_card', 'paylater'];
+
     // These MUST be listed here or Laravel will ignore them during a 'create' call
     protected $fillable = [
         'ledger_id',
         'user_id',
         'name',
+        'type',
         'balance',
         'base_balance',
+        'billing_cycle_day',
+        'payment_due_day',
         'icon',
         'color'
     ];
 
     // Loaded internally for authorization checks; never serialize the parent ledger (and its user list) back to clients.
     protected $hidden = ['ledger'];
+    protected $appends = ['next_statement', 'installment_owed'];
 
     public function ledger()
     {
@@ -33,6 +41,83 @@ class Account extends Model
     public function transactions()
     {
         return $this->hasMany(Transaction::class);
+    }
+
+    public function isLiability(): bool
+    {
+        return in_array($this->type, self::LIABILITY_TYPES, true);
+    }
+
+    /**
+     * For credit_card/paylater accounts: given a transaction date, work out which
+     * statement period it falls into and when that statement is due, based on
+     * billing_cycle_day (the cutoff) and payment_due_day. A purchase made the day
+     * after the cutoff belongs to the NEXT statement, not the one that just closed.
+     *
+     * Returns null if this account has no billing cycle configured.
+     */
+    public function statementPeriodFor(Carbon $date): ?array
+    {
+        if (!$this->billing_cycle_day) {
+            return null;
+        }
+
+        $cutoff = min(max((int) $this->billing_cycle_day, 1), 28);
+        $dueDay = $this->payment_due_day ? min(max((int) $this->payment_due_day, 1), 28) : $cutoff;
+
+        // The statement closes on the cutoff day of the month the transaction falls
+        // in, unless the transaction is on/before the cutoff, in which case this
+        // transaction belongs to the period that closes THIS cutoff.
+        $closeDate = $date->copy()->day(min($cutoff, $date->daysInMonth));
+        if ($date->day > $cutoff) {
+            $closeDate->addMonthNoOverflow();
+            $closeDate->day(min($cutoff, $closeDate->daysInMonth));
+        }
+
+        $periodStart = $closeDate->copy()->subMonthNoOverflow()->addDay();
+
+        // Due date is on/after the close date — if payment_due_day falls before the
+        // cutoff within the same month, the due date must roll into the next month.
+        $dueDate = $closeDate->copy()->day(min($dueDay, $closeDate->daysInMonth));
+        if ($dueDate->lessThan($closeDate)) {
+            $dueDate->addMonthNoOverflow();
+            $dueDate->day(min($dueDay, $dueDate->daysInMonth));
+        }
+
+        return [
+            'period_start' => $periodStart->toDateString(),
+            'period_end' => $closeDate->toDateString(),
+            'due_date' => $dueDate->toDateString(),
+        ];
+    }
+
+    /**
+     * The statement period/due date the account's billing cycle is currently in
+     * (based on today's date), for liability accounts with a cutoff configured.
+     * null for asset accounts or cards with no billing_cycle_day set.
+     */
+    public function getNextStatementAttribute(): ?array
+    {
+        if (!$this->isLiability()) {
+            return null;
+        }
+
+        return $this->statementPeriodFor(now());
+    }
+
+    /**
+     * Unpaid part of every installment (cicilan) charged to this account. It is future
+     * money owed that no transaction has recorded yet, so it is NOT part of `balance`.
+     */
+    public function getInstallmentOwedAttribute(): float
+    {
+        if (array_key_exists('_installment_owed', $this->attributes)) {
+            return $this->attributes['_installment_owed'];
+        }
+
+        return (float) Installment::where('account_id', $this->id)
+            ->selectRaw('COALESCE(SUM(CASE WHEN total_amount > paid_amount THEN total_amount - paid_amount ELSE 0 END), 0) as owed')
+            ->value('owed');
     }
 
     /**
@@ -98,10 +183,16 @@ class Account extends Model
             ->groupBy('to_account_id')
             ->pluck('total', 'to_account_id');
 
+        $installmentOwed = Installment::whereIn('account_id', $ids)
+            ->selectRaw('account_id, SUM(CASE WHEN total_amount > paid_amount THEN total_amount - paid_amount ELSE 0 END) as owed')
+            ->groupBy('account_id')
+            ->pluck('owed', 'account_id');
+
         foreach ($accounts as $account) {
             $net = (float) ($netByAccount[$account->id] ?? 0);
             $incoming = (float) ($incomingByAccount[$account->id] ?? 0);
             $account->attributes['_computed_balance'] = (float) $account->base_balance + $net + $incoming;
+            $account->attributes['_installment_owed'] = (float) ($installmentOwed[$account->id] ?? 0);
         }
 
         return $accounts;

@@ -35,11 +35,11 @@ class InstallmentController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'title' => 'required|string',
-            'base_price' => 'required|numeric|min:0',
+            'title' => 'required|string|max:255',
+            'base_price' => 'required|numeric|min:0|max:9999999999999',
             'duration_months' => 'required|integer|min:1|max:600',
-            'monthly_amount' => 'required|numeric|min:0',
-            'interest_rate' => 'nullable|numeric|min:0',
+            'monthly_amount' => 'required|numeric|min:0|max:999999999999',
+            'interest_rate' => 'nullable|numeric|min:0|max:999',
             'start_date' => 'required|date',
             'account_id' => 'required|exists:accounts,id',
             'category_id' => 'required|exists:categories,id',
@@ -151,11 +151,11 @@ class InstallmentController extends Controller
         $this->authorizeLedger($installment->ledger);
 
         $validated = $request->validate([
-            'title' => 'required|string',
-            'base_price' => 'required|numeric|min:0',
+            'title' => 'required|string|max:255',
+            'base_price' => 'required|numeric|min:0|max:9999999999999',
             'duration_months' => 'required|integer|min:1|max:600',
-            'monthly_amount' => 'required|numeric|min:0',
-            'interest_rate' => 'nullable|numeric|min:0',
+            'monthly_amount' => 'required|numeric|min:0|max:999999999999',
+            'interest_rate' => 'nullable|numeric|min:0|max:999',
             'start_date' => 'required|date',
             'account_id' => 'required|exists:accounts,id,ledger_id,' . $installment->ledger_id,
             'category_id' => 'required|exists:categories,id,ledger_id,' . $installment->ledger_id,

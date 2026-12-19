@@ -32,18 +32,25 @@ class AccountController extends Controller
         $this->authorizeLedger($ledger);
 
         $validated = $request->validate([
-            'name' => 'required|string',
-            'balance' => 'required|numeric',
+            'name' => 'required|string|max:255',
+            'balance' => 'required|numeric|between:-9999999999,9999999999',
+            'type' => ['nullable', 'string', \Illuminate\Validation\Rule::in(Account::TYPES)],
+            'billing_cycle_day' => 'nullable|integer|min:1|max:28',
+            'payment_due_day' => 'nullable|integer|min:1|max:28',
             'icon' => self::ICON_RULE,
-            'color' => 'nullable|string',
+            'color' => 'nullable|string|max:32',
             'user_id' => $this->ownerRule($ledger),
         ]);
 
         // The submitted "balance" is the account's starting point (no transactions yet),
         // so it's stored as base_balance; the effective `balance` is computed live.
+        // For credit_card/paylater, balance represents amount owed (negative = owes).
         $account = $ledger->accounts()->create([
             'name' => $validated['name'],
+            'type' => $validated['type'] ?? 'bank',
             'base_balance' => $validated['balance'],
+            'billing_cycle_day' => $validated['billing_cycle_day'] ?? null,
+            'payment_due_day' => $validated['payment_due_day'] ?? null,
             'icon' => $validated['icon'] ?? 'auto',
             'color' => $validated['color'] ?? '#1F9D61', // column is NOT NULL
             // Default owner: whoever creates it. null = shared/joint account.
@@ -61,10 +68,13 @@ class AccountController extends Controller
         $this->authorizeLedger($account->ledger);
 
         $validated = $request->validate([
-            'name' => 'required|string',
-            'balance' => 'required|numeric',
+            'name' => 'required|string|max:255',
+            'balance' => 'required|numeric|between:-9999999999,9999999999',
+            'type' => ['nullable', 'string', \Illuminate\Validation\Rule::in(Account::TYPES)],
+            'billing_cycle_day' => 'nullable|integer|min:1|max:28',
+            'payment_due_day' => 'nullable|integer|min:1|max:28',
             'icon' => self::ICON_RULE,
-            'color' => 'nullable|string',
+            'color' => 'nullable|string|max:32',
             'user_id' => $this->ownerRule($account->ledger),
         ]);
 
@@ -77,7 +87,10 @@ class AccountController extends Controller
 
         $account->update([
             'name' => $validated['name'],
+            'type' => $validated['type'] ?? $account->type,
             'base_balance' => $account->base_balance + $adjustment,
+            'billing_cycle_day' => array_key_exists('billing_cycle_day', $validated) ? $validated['billing_cycle_day'] : $account->billing_cycle_day,
+            'payment_due_day' => array_key_exists('payment_due_day', $validated) ? $validated['payment_due_day'] : $account->payment_due_day,
             'icon' => $validated['icon'] ?? $account->icon,
             'color' => $validated['color'] ?? $account->color,
             'user_id' => array_key_exists('user_id', $validated) ? $validated['user_id'] : $account->user_id,

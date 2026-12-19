@@ -31,11 +31,11 @@ class CategoryController extends Controller
     $this->authorizeLedger($ledger);
 
     $validated = $request->validate([
-        'name' => 'required|string',
-        'icon' => 'required|string',
-        'color' => 'required|string',
+        'name' => 'required|string|max:255',
+        'icon' => 'required|string|max:255',
+        'color' => 'required|string|max:32',
         'type' => 'nullable|in:income,expense,both',
-        'monthly_budget' => 'nullable|numeric|min:0',
+        'monthly_budget' => 'nullable|numeric|min:0|max:9999999999999',
     ]);
 
     // This creates the category ALREADY linked to the ledger from the URL
@@ -56,9 +56,9 @@ class CategoryController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'type' => 'nullable|in:income,expense,both',
-            'icon' => 'nullable|string',
-            'color' => 'nullable|string',
-            'monthly_budget' => 'nullable|numeric|min:0',
+            'icon' => 'nullable|string|max:255',
+            'color' => 'nullable|string|max:32',
+            'monthly_budget' => 'nullable|numeric|min:0|max:9999999999999',
         ]);
 
         $category->update($validated);

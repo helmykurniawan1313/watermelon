@@ -46,8 +46,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/ledgers/{ledger}/categories', [CategoryController::class, 'store']);
 
     // Transactions & Dashboard
+    Route::get('/ledgers/{ledger}/transaction-totals', [TransactionController::class, 'totals']);
     Route::get('/ledgers/{ledger}/transactions', [TransactionController::class, 'index']);
     Route::post('/ledgers/{ledger}/transactions', [TransactionController::class, 'store']);
+    Route::post('/ledgers/{ledger}/transactions/bulk-delete', [TransactionController::class, 'bulkDestroy']);
+    Route::post('/ledgers/{ledger}/transactions/bulk-duplicate', [TransactionController::class, 'bulkDuplicate']);
     Route::get('/ledgers/{ledger}/summary', [ReportController::class, 'summary']);
     Route::get('/ledgers/{ledger}/accounts', [App\Http\Controllers\Api\AccountController::class, 'index']);
 Route::post('/ledgers/{ledger}/accounts', [App\Http\Controllers\Api\AccountController::class, 'store']);
